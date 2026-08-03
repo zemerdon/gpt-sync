@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>GPT Sync</title>
+<link href="dashboard.css" rel="stylesheet"/>
+</head>
+<body>
+<main>
+<header>
+<div>
+<h1>GPT Sync</h1>
+<p>Incremental archive with local folder scanner</p>
+</div>
+<div class="header-meta"><span class="health-badge neutral" id="topHealthBadge">Ready</span><span class="version">v1.5.4</span></div>
+</header>
+<details class="panel primary-actions main-section" open=""><summary><span><strong>Archive controls</strong><small>Choose your archive folder, discover conversations, then sync and verify.</small></span></summary><div class="main-section-content"><div class="action-grid"><button class="secondary" id="chooseArchiveFolder">Choose archive folder</button><button id="discover">Discover conversations</button><button disabled="" id="archiveAll">Sync archive</button><button class="secondary" disabled="" id="scanArchiveFolder">Verify local archive</button><button class="secondary" disabled="" id="openLibrary">Open local library</button><button class="secondary" id="openArchiveFolder">Open archive folder</button><button class="secondary" id="openChatgpt">Open ChatGPT</button></div><div class="primary-settings"><label><input checked="" id="includeArchived" type="checkbox"/> Include archived conversations</label><label>Download impact
+        <select id="archiveSpeed">
+<option selected="" value="responsive">Responsive (recommended while using Chrome)</option>
+<option value="balanced">Balanced</option>
+<option value="fast">Fast (unattended)</option>
+<option value="lowImpact">Low impact (slowest)</option>
+</select>
+</label><label class="setting-control" id="conversationRetryLabel">Conversation retry timeout
+        <select id="conversationRetryCount">
+<option value="0">No retry</option>
+<option value="45">45 seconds</option>
+<option selected="" value="90">90 seconds (recommended)</option>
+<option value="custom">Custom timeout…</option>
+</select>
+</label><label class="setting-control" hidden="" id="customRetryLabel">Custom retry timeout (seconds)
+        <input id="customRetryCount" inputmode="numeric" max="1800" min="1" step="1" type="number" value="300"/>
+</label></div></div></details><details class="panel main-section archive-status-section" open=""><summary><span><strong>Archive status</strong><small>Health, discovery and current archive activity</small></span></summary><div class="main-section-content archive-status-content"><section class="panel health-summary"><div><span class="eyebrow">Archive health</span><h2 id="healthHeadline">Ready to check</h2><p class="muted" id="healthDescription">Run discovery and verify your archive for a complete status.</p><p class="last-sync"><strong>Last sync:</strong> <span id="lastSyncTime">Never</span></p></div></section><section class="status-grid">
+<article><strong id="bridge">Unknown</strong><span>Bridge</span></article>
+<article><strong id="auth">Unknown</strong><span>Authentication/API</span></article>
+<article><strong id="active">0</strong><span>Active chats</span></article>
+<article><strong id="archived">0</strong><span>Archived chats</span></article>
+<article><strong id="total">0</strong><span>Total chats</span></article>
+<article><strong id="lastStatus">—</strong><span>Last request</span></article>
+</section><section class="panel">
+<h2>Status</h2>
+<p id="message">Open a signed-in ChatGPT tab, then run discovery.</p>
+<p class="muted" id="tabInfo"></p>
+<p class="muted" id="archiveFolderInfo">No local archive folder selected.</p>
+</section></div></details>
+<details class="panel advanced-tools"><summary><span><strong>Advanced tools</strong><small>Audits, diagnostics, exports and recovery</small></span></summary><div class="advanced-controls"><button class="secondary" disabled="" id="scanProjects">Probe project files</button><button class="secondary" disabled="" id="exportProjectInventory">Export project inventory</button><button class="secondary" disabled="" id="probeProjectResolver">Probe project file resolver</button><button class="secondary" disabled="" id="exportProjectResolver">Export resolver probe</button><button class="secondary" disabled="" id="archiveProjectFiles">Archive project files</button><button class="secondary" disabled="" id="exportProjectArchive">Export project archive report</button><button class="secondary" disabled="" id="runUnifiedAudit">Run complete archive audit</button><button class="secondary" disabled="" id="exportUnifiedAudit">Export complete audit</button><button class="secondary" disabled="" id="showRecoveryList">Show files needing attention</button><button class="secondary" disabled="" id="exportRecoveryList">Export manual recovery list</button><button id="diagnose">Test ChatGPT Connection</button><button id="runFullDiagnostic">Run full diagnostic</button><button class="danger" disabled="" id="stopFullDiagnostic">Stop diagnostic</button><button class="secondary" disabled="" id="exportFullDiagnostic">Export full diagnostic</button><button class="secondary" disabled="" id="exportDiagnostics">Export diagnostics</button><button class="secondary" disabled="" id="export">Export JSON</button><button class="secondary" disabled="" id="checkSyncPlan">Check sync plan</button><button class="secondary" disabled="" id="findLocalOnly">Check archive folders</button><button class="secondary" disabled="" id="exportBatchTop">Export batch report</button><button class="secondary" id="resetUiLayout">Reset UI layout</button><button class="danger" disabled="" id="stopBatch">Stop queue</button><button disabled="" id="resumeRateLimit">Resume now</button><label class="setting-control">Diagnostic conversation
+        <select disabled="" id="fullDiagnosticConversation"><option value="">Run discovery first</option></select>
+</label></div></details>
+<details class="panel advanced-section"><summary><span><strong>Technical reports</strong><small>Diagnostics, audits and recovery details</small></span></summary><div class="advanced-stack"><section class="panel nested-panel">
+<div class="row"><h2>Project file inventory</h2></div>
+<p class="muted">Discovers project-only files from each matching direct project endpoint, then archives them under GPT Sync/Projects. Files that ChatGPT no longer exposes are recorded explicitly.</p>
+<pre id="projectInventoryLog">Run conversation discovery, then click “Probe project files”.</pre>
+</section><section class="panel nested-panel">
+<div class="row"><h2>Complete archive audit</h2></div>
+<p class="muted">Combines conversation assets and project files, verifies them against the selected local folder, and reports anything inaccessible, missing at source, failed, or not yet archived.</p>
+<pre id="unifiedAuditLog">Choose the archive folder, run conversation discovery and project inventory, then run the complete archive audit.</pre>
+</section><section class="panel nested-panel">
+<div class="row"><h2>Manual recovery list</h2></div>
+<p class="muted">Lists every unresolved, failed, inaccessible, or source-missing item with the best original filename and message metadata GPT Sync can recover. Open the conversation link to check the attachment manually.</p>
+<pre id="recoveryListLog">Run the complete archive audit, then click “Show files needing attention”.</pre>
+</section><section class="panel nested-panel">
+<div class="row"><h2>Local archive audit</h2><button class="small secondary" disabled="" id="exportLocalOnly">Export report</button></div>
+<p class="muted">Reports local-only conversation IDs, duplicate conversation IDs, and folders with missing or invalid metadata. Nothing is deleted automatically.</p>
+<pre id="localOnlyLog">Run discovery and verify the local archive, then click “Check archive folders”.</pre>
+</section><section class="panel nested-panel">
+<h2>Full diagnostic mode</h2>
+<p class="muted">Select a conversation with at least 15 assets. The test uses staged 2 s, 5 s and 10 s pacing, stops on detected rate limiting, and automatically exports a redacted JSON timeline plus REPORT.txt. Runs with fewer than 10 assets are marked incomplete.</p>
+<pre id="fullDiagnosticLog">Run discovery first, then start the full diagnostic.</pre>
+</section><section class="panel nested-panel">
+<h2>Request diagnostics</h2>
+<p class="muted">Discovery now runs in a temporary background ChatGPT tab. Your normal ChatGPT tabs are not modified and no network hooks remain installed after sync.</p>
+<pre id="diagnosticLog">No diagnostics yet.</pre>
+</section><section class="panel nested-panel">
+<div class="row"><h2>Request log</h2><button class="small secondary" id="clear">Clear</button></div>
+<pre id="log">No requests yet.</pre>
+</section></div></details>
+<details class="panel main-section"><summary><span><strong>Archive queue</strong><small>Current sync progress and per-conversation results</small></span></summary><div class="main-section-content">
+<div class="row"><h2>Archive queue</h2><button class="small secondary" disabled="" id="exportBatch">Export batch report</button></div>
+<div class="queue-stats">
+<strong id="queueProgress">0 / 0</strong>
+<span class="muted" id="queueStatus">Idle</span>
+<span class="muted" id="queueFailed">Failed: 0</span>
+</div>
+<progress id="queueBar" max="1" value="0"></progress>
+<p class="muted" id="queueCurrent">No batch archive is running. After a sync starts, use “Export batch report” here or in the top controls.</p>
+<pre id="queueLog">No queue activity yet.</pre>
+</div></details>
+<details class="panel main-section" id="libraryPanel" open=""><summary><span><strong>Local archive library</strong><small>Browse conversations, images and attachments stored locally.</small></span></summary><div class="main-section-content">
+<div class="row">
+<div>
+<h2>Local archive library</h2>
+<p class="muted">Browse local conversations without contacting ChatGPT. Message bodies and previews load only when opened.</p>
+</div>
+<button class="small secondary" disabled="" id="refreshLibrary">Refresh library</button>
+</div>
+<div class="library-stats">
+<span><strong id="libraryConversationCount">0</strong> conversations</span>
+<span><strong id="libraryImageCount">0</strong> images</span>
+<span><strong id="libraryAttachmentCount">0</strong> attachments</span>
+</div>
+<div class="filters">
+<input disabled="" id="librarySearch" placeholder="Search titles, filenames, or conversation IDs" type="search"/>
+<select disabled="" id="libraryFilter">
+<option value="all">All conversations</option>
+<option value="images">Has images</option>
+<option value="attachments">Has attachments</option>
+<option value="missing">Has missing historical files</option>
+</select>
+<select disabled="" id="libraryProjectFilter">
+<option value="all">All projects</option>
+</select>
+</div>
+<p class="muted" id="libraryStatus">Choose your archive folder, then open the local library.</p>
+<div class="library-results" id="libraryResults"></div>
+</div></details>
+<dialog class="library-dialog conversation-reader-dialog" id="conversationDialog">
+<div class="dialog-header">
+<div><h2 id="conversationDialogTitle">Conversation</h2><p class="muted" id="conversationDialogMeta"></p></div>
+<div class="reader-header-actions">
+<button class="small secondary" id="readerJumpTop">Top</button>
+<button class="small secondary" id="readerJumpBottom">Bottom</button>
+<button class="small secondary" id="closeConversationDialog">Close</button>
+</div>
+</div>
+<div aria-live="polite" class="conversation-preview" id="conversationDialogBody"></div>
+</dialog>
+<dialog class="library-dialog image-dialog" id="imageDialog">
+<div class="dialog-header">
+<div><h2 id="imageDialogTitle">Images</h2><p class="muted" id="imageDialogMeta"></p></div>
+<button class="small secondary" id="closeImageDialog">Close</button>
+</div>
+<div class="image-gallery" id="imageGallery"></div>
+</dialog>
+<dialog class="library-dialog" id="attachmentDialog">
+<div class="dialog-header">
+<div><h2 id="attachmentDialogTitle">Attachments</h2><p class="muted" id="attachmentDialogMeta"></p></div>
+<button class="small secondary" id="closeAttachmentDialog">Close</button>
+</div>
+<div class="attachment-list" id="attachmentList"></div>
+</dialog>
+<details class="panel main-section" open=""><summary><span><strong>Conversation sync</strong><small>Review discovered conversations or archive one conversation at a time.</small></span></summary><div class="main-section-content">
+<h2>Conversation sync</h2>
+<p class="muted">Review discovered conversations or archive one conversation at a time.</p>
+<div class="filters">
+<input disabled="" id="search" placeholder="Search title or ID" type="search"/>
+<select disabled="" id="filter">
+<option value="all">All</option>
+<option value="active">Active</option>
+<option value="archived">Archived</option>
+</select>
+</div>
+<div class="results muted" id="results">Nothing discovered yet.</div>
+</div></details>
+<footer class="app-footer">GPT Sync stores your archive in the local folder you choose.</footer></main>
+<script src="dashboard.js"></script>
+</body>
+</html>
