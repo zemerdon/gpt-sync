@@ -1,3 +1,13 @@
+# GPT Sync changelog
+
+## v1.5.5 — Selected Archive Folder Enforcement
+
+- All conversation documents, assets, repair downloads, project files, and archive metadata are now written through the selected File System Access directory handle.
+- Removed sync-time fallback to Chrome Downloads/GPT Sync.
+- Archive selection now requests read/write permission and sync stops when that permission is unavailable.
+- Existing-file checks now inspect the selected archive folder instead of Chrome download history.
+- Deliberate diagnostic/report exports continue to use Chrome Downloads.
+
 ## v1.5.4 — Release-candidate polish
 
 - Remembers collapsed and expanded dashboard sections across browser restarts.

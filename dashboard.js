@@ -1299,13 +1299,80 @@ async function loadArchiveDirectoryHandle() {
   return handle;
 }
 
-async function ensureArchivePermission(handle, requestAccess = false) {
+async function ensureArchivePermission(handle, requestAccess = false, mode = 'read') {
   if (!handle) return false;
-  const options = { mode: 'read' };
+  const options = { mode };
   if ((await handle.queryPermission(options)) === 'granted') return true;
   if (!requestAccess) return false;
   return (await handle.requestPermission(options)) === 'granted';
 }
+
+
+
+function normaliseArchiveRelativePath(path) {
+  const cleaned = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  return cleaned.replace(/^GPT Sync\//i, '');
+}
+
+async function getArchiveFileHandle(relativePath, create = false) {
+  if (!archiveDirectoryHandle) throw new Error('No archive folder is selected.');
+  const parts = normaliseArchiveRelativePath(relativePath).split('/').filter(Boolean);
+  if (!parts.length) throw new Error('Archive write path is empty.');
+  let directory = archiveDirectoryHandle;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part, { create });
+  return directory.getFileHandle(parts.at(-1), { create });
+}
+
+async function writeSelectedArchiveFile(message) {
+  if (!archiveDirectoryHandle) archiveDirectoryHandle = await loadArchiveDirectoryHandle();
+  if (!archiveDirectoryHandle) throw new Error('Choose the archive folder before syncing.');
+  if (!(await ensureArchivePermission(archiveDirectoryHandle, true, 'readwrite'))) {
+    throw new Error('Read and write access to the selected archive folder was not granted.');
+  }
+  const relativePath = normaliseArchiveRelativePath(message.path);
+  const fileHandle = await getArchiveFileHandle(relativePath, true);
+  const writable = await fileHandle.createWritable();
+  try {
+    if (message.url) {
+      const response = await fetch(message.url, { credentials: 'include' });
+      if (!response.ok) throw new Error(`Archive source request failed with HTTP ${response.status}.`);
+      await writable.write(await response.blob());
+    } else {
+      await writable.write(new Blob([String(message.text ?? '')], { type: message.mimeType || 'text/plain' }));
+    }
+    await writable.close();
+  } catch (error) {
+    try { await writable.abort(); } catch {}
+    throw error;
+  }
+  const file = await fileHandle.getFile();
+  return { ok: true, path: relativePath, size: file.size, mimeType: file.type || message.mimeType || null };
+}
+
+async function selectedArchiveFileInfo(path) {
+  if (!archiveDirectoryHandle) archiveDirectoryHandle = await loadArchiveDirectoryHandle();
+  if (!archiveDirectoryHandle) return { ok: false, exists: false, error: 'No archive folder is selected.' };
+  if (!(await ensureArchivePermission(archiveDirectoryHandle, false, 'read'))) return { ok: false, exists: false, error: 'Archive folder permission is unavailable.' };
+  try {
+    const handle = await getArchiveFileHandle(path, false);
+    const file = await handle.getFile();
+    return { ok: true, exists: true, path: normaliseArchiveRelativePath(path), size: file.size, mimeType: file.type || null };
+  } catch (error) {
+    if (error?.name === 'NotFoundError') return { ok: true, exists: false, path: normaliseArchiveRelativePath(path) };
+    return { ok: false, exists: false, error: String(error?.message || error) };
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'GPT_SYNC_WRITE_SELECTED_ARCHIVE_FILE') {
+    writeSelectedArchiveFile(message).then(sendResponse).catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+    return true;
+  }
+  if (message?.type === 'GPT_SYNC_SELECTED_ARCHIVE_FILE_INFO') {
+    selectedArchiveFileInfo(message.path).then(sendResponse).catch((error) => sendResponse({ ok: false, exists: false, error: String(error?.message || error) }));
+    return true;
+  }
+});
 
 function setArchiveFolderStatus(text, isError = false) {
   const el = $('archiveFolderInfo');
@@ -1600,7 +1667,7 @@ async function scanArchiveTree(rootHandle) {
 
 async function scanSelectedArchiveFolder(requestAccess = true, allowEmpty = false) {
   if (!archiveDirectoryHandle) throw new Error('Choose the existing GPT Sync archive folder first.');
-  if (!(await ensureArchivePermission(archiveDirectoryHandle, requestAccess))) throw new Error('Read access to the selected archive folder was not granted.');
+  if (!(await ensureArchivePermission(archiveDirectoryHandle, requestAccess, 'readwrite'))) throw new Error('Read and write access to the selected archive folder was not granted.');
   $('scanArchiveFolder').disabled = true;
   setArchiveFolderStatus(`Scanning ${archiveDirectoryHandle.name}…`);
   try {
@@ -1635,14 +1702,17 @@ async function scanSelectedArchiveFolder(requestAccess = true, allowEmpty = fals
 
 
 $('openArchiveFolder').addEventListener('click', () => {
-  chrome.downloads.showDefaultFolder();
-  setMessage("Opened Chrome's Downloads folder. Your GPT Sync archive is inside the ‘GPT Sync’ folder.", 'success');
+  if (!archiveDirectoryHandle) {
+    setMessage('Choose the archive folder first.', 'error');
+    return;
+  }
+  setMessage(`Active archive folder: ${archiveDirectoryHandle.name}. Chrome does not provide extensions with a reliable way to reveal an arbitrary selected folder in the system file manager.`, 'success');
 });
 
 $('chooseArchiveFolder').addEventListener('click', async () => {
   try {
     if (!window.showDirectoryPicker) throw new Error('This Chrome version does not provide the folder picker required by GPT Sync.');
-    archiveDirectoryHandle = await window.showDirectoryPicker({ id: 'gpt-sync-archive-root', mode: 'read', startIn: 'downloads' });
+    archiveDirectoryHandle = await window.showDirectoryPicker({ id: 'gpt-sync-archive-root', mode: 'readwrite', startIn: 'downloads' });
     await saveArchiveDirectoryHandle(archiveDirectoryHandle);
     $('scanArchiveFolder').disabled = false;
     $('openLibrary').disabled = false;
@@ -1673,10 +1743,10 @@ $('scanArchiveFolder').addEventListener('click', async () => {
     if (!archiveDirectoryHandle) return;
     $('scanArchiveFolder').disabled = false;
     $('openLibrary').disabled = false;
-    const granted = await ensureArchivePermission(archiveDirectoryHandle, false);
+    const granted = await ensureArchivePermission(archiveDirectoryHandle, false, 'readwrite');
     setArchiveFolderStatus(granted
       ? `Remembered archive folder: ${archiveDirectoryHandle.name}. Refreshing the local library…`
-      : `Remembered archive folder: ${archiveDirectoryHandle.name}. Click “Verify local archive” to restore read access.`);
+      : `Remembered archive folder: ${archiveDirectoryHandle.name}. Click “Verify local archive” to restore read/write access.`);
     if (granted) {
       try {
         await scanSelectedArchiveFolder(false);
@@ -1860,7 +1930,7 @@ function scheduleLibraryRender() {
 async function refreshLocalLibrary(requestAccess = true, options = {}) {
   const { scroll = true, announce = true } = options;
   if (!archiveDirectoryHandle) throw new Error('Choose the existing GPT Sync archive folder first.');
-  if (!(await ensureArchivePermission(archiveDirectoryHandle, requestAccess))) throw new Error('Read access to the selected archive folder was not granted.');
+  if (!(await ensureArchivePermission(archiveDirectoryHandle, requestAccess, 'readwrite'))) throw new Error('Read and write access to the selected archive folder was not granted.');
   $('openLibrary').disabled = true;
   $('refreshLibrary').disabled = true;
   $('libraryStatus').textContent = `Building lightweight local library from ${archiveDirectoryHandle.name}…`;

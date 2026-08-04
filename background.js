@@ -721,10 +721,10 @@ async function archiveProjectInventory(inventory) {
       for (const file of projectFiles) {
         const filename = safeProjectPath(file.name || `${file.fileId}.bin`, `${file.fileId}.bin`);
         const relative = `${folder}/Files/${filename}`;
-        const existing = await findExistingCompletedDownload(relative);
-        if (existing) {
+        const existing = await selectedArchiveFileInfo(relative);
+        if (existing?.exists) {
           projectResult.reused += 1;
-          projectResult.files.push({ ...file, localPath: `Files/${filename}`, state: 'reused', downloadId: existing.id });
+          projectResult.files.push({ ...file, localPath: `Files/${filename}`, state: 'reused', localFile: existing });
           continue;
         }
         const resolver = await resolveProjectFileWithWorker(worker, file);
@@ -737,10 +737,9 @@ async function archiveProjectInventory(inventory) {
           continue;
         }
         try {
-          const downloadId = await chrome.downloads.download({ url: resolver.signedUrl, filename: relative, saveAs: false, conflictAction: 'overwrite' });
-          const status = await waitForDownload(downloadId, 180000);
+          const status = await requestSelectedArchiveWrite({ path: relative, url: resolver.signedUrl, expectedSizeBytes: Number(file.sizeBytes) || null });
           const expectedSize = Number(file.sizeBytes) || null;
-          const actualSize = Number(status.bytesReceived || status.totalBytes || 0) || null;
+          const actualSize = Number(status.size || 0) || null;
           const sizeVerified = status.ok && expectedSize != null && actualSize != null ? actualSize === expectedSize : null;
           const integrity = {
             expectedSizeBytes: expectedSize,
@@ -750,7 +749,7 @@ async function archiveProjectInventory(inventory) {
           };
           const downloadOk = status.ok && sizeVerified !== false;
           if (downloadOk) projectResult.downloaded += 1; else projectResult.failed += 1;
-          projectResult.files.push({ ...file, localPath: `Files/${filename}`, state: downloadOk ? 'downloaded' : 'failed', download: { downloadId, ...status }, integrity, resolver: { ...resolver, signedUrl: '[omitted]' } });
+          projectResult.files.push({ ...file, localPath: `Files/${filename}`, state: downloadOk ? 'downloaded' : 'failed', download: { ...status }, integrity, resolver: { ...resolver, signedUrl: '[omitted]' } });
         } catch (error) {
           projectResult.failed += 1;
           projectResult.files.push({ ...file, localPath: `Files/${filename}`, state: 'failed', error: String(error?.message || error) });
@@ -787,9 +786,22 @@ async function runPassiveArchive(conversationId) {
   }
 }
 
+async function requestSelectedArchiveWrite(payload) {
+  const response = await chrome.runtime.sendMessage({ type: 'GPT_SYNC_WRITE_SELECTED_ARCHIVE_FILE', ...payload });
+  if (!response?.ok) throw new Error(response?.error || 'The selected archive folder could not be written. Keep the GPT Sync dashboard open and grant read/write permission.');
+  return response;
+}
+
+async function selectedArchiveFileInfo(path) {
+  try {
+    return await chrome.runtime.sendMessage({ type: 'GPT_SYNC_SELECTED_ARCHIVE_FILE_INFO', path });
+  } catch (error) {
+    return { ok: false, exists: false, error: String(error?.message || error) };
+  }
+}
+
 async function downloadTextFile(filename, mimeType, text) {
-  const url = `data:${mimeType};charset=utf-8,${encodeURIComponent(text)}`;
-  return chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'overwrite' });
+  return requestSelectedArchiveWrite({ path: filename, mimeType, text });
 }
 
 function waitForDownload(downloadId, timeoutMs = 45000) {
@@ -857,20 +869,19 @@ async function downloadAsset(asset, folder, resolveAsset = null) {
     const localFilename = safeAssetFilename(asset, resolver);
     const localPath = `assets/${category}/${localFilename}`;
     const filename = `${folder}/${localPath}`;
-    const existing = asset?.collisionGroup ? null : await findExistingCompletedDownload(filename);
-    if (existing) {
+    const existing = asset?.collisionGroup ? null : await selectedArchiveFileInfo(filename);
+    if (existing?.exists) {
       return {
         ...asset,
         localFilename,
         localPath,
         sourceUrl: '[signed URL omitted]',
         resolver: resolver ? { ...resolver, signedUrl: '[omitted]' } : null,
-        download: { ok: true, reused: true, state: 'existing', downloadId: existing.id, filename }
+        download: { ok: true, reused: true, state: 'existing', localFile: existing, filename }
       };
     }
-    const downloadId = await chrome.downloads.download({ url: sourceUrl, filename, saveAs: false, conflictAction: 'overwrite' });
-    const status = await waitForDownload(downloadId);
-    return { ...asset, localFilename, localPath, sourceUrl: '[signed URL omitted]', resolver: resolver ? { ...resolver, signedUrl: '[omitted]' } : null, download: { downloadId, filename, ...status } };
+    const status = await requestSelectedArchiveWrite({ path: filename, url: sourceUrl, expectedSizeBytes: Number(asset.sizeBytes || asset.size || 0) || null });
+    return { ...asset, localFilename, localPath, sourceUrl: '[signed URL omitted]', resolver: resolver ? { ...resolver, signedUrl: '[omitted]' } : null, download: { filename, ...status, state: 'complete' } };
   } catch (error) {
     const message = String(error?.message || error);
     const failureClass = classifyAssetFailure(message);

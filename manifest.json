@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GPT Sync",
-  "version": "1.5.4",
-  "description": "Private local archive for ChatGPT conversations and project files, with collapsible main dashboard sections.",
+  "version": "1.5.5",
+  "description": "Private local archive for ChatGPT conversations and project files, enforcing all sync writes to the user-selected archive folder.",
   "permissions": [
     "tabs",
     "storage",
